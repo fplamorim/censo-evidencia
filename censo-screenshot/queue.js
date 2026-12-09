@@ -1,4 +1,4 @@
-// Censo · Evidência v1.5 — modo fila: navega, captura, grava PDF+TXT por item, CSV no fim, sem parar em erros.
+// Censo · Evidência v1.6 — modo fila: navega, captura, grava PDF+TXT por item, CSV no fim, sem parar em erros.
 let stopFlag = false;
 const $ = id => document.getElementById(id);
 const log = (m, cls) => { const d = document.createElement('div'); if (cls) d.className = cls; d.textContent = m; $('log').appendChild(d); $('log').scrollTop = 1e9; };
@@ -25,6 +25,8 @@ $('go').addEventListener('click', async () => {
   if (!items.length) { prog('Cola primeiro a lista (ID | URL).'); return; }
   $('go').disabled = true; $('stop').disabled = false; stopFlag = false;
   $('log').textContent = '';
+  const prep = await CENSO.prepareStorage();   // tem de ser logo após o clique (permissão da pasta)
+  if (prep.warn) log(prep.warn, 'err');
 
   const work = await chrome.tabs.create({ url: 'about:blank', active: true });
   const rows = [];
@@ -51,10 +53,10 @@ $('go').addEventListener('click', async () => {
 
   const t = CENSO.tsLocal();
   const nOk = rows.filter(r => r.status === 'OK').length, nErr = rows.length - nOk;
-  await CENSO.downloadCsv(rows, `evidencia_censo/FILA_manifesto_${t.file}.csv`);
+  await CENSO.downloadCsv(rows, `FILA_manifesto_${t.file}.csv`);
   const rel = `FILA DE CAPTURAS · ${t.human}\nItens: ${items.length} · OK: ${nOk} · Erros: ${nErr}${stopFlag ? ' · INTERROMPIDA' : ''}\n\n` +
     rows.map(r => r.status === 'OK' ? `OK    ${r.record_id} (${r.pages} pág.) ${r.url}` : `ERRO  ${r.record_id} :: ${r.error} :: ${r.url}`).join('\n') + '\n';
-  await chrome.downloads.download({ url: URL.createObjectURL(new Blob([rel], { type: 'text/plain;charset=utf-8' })), filename: `evidencia_censo/FILA_relatorio_${t.file}.txt`, saveAs: false });
+  await CENSO.saveFile(`FILA_relatorio_${t.file}.txt`, new Blob([rel], { type: 'text/plain;charset=utf-8' }));
   try { await chrome.tabs.remove(work.id); } catch (e) {}
   prog(`Fila terminada: ${nOk}/${items.length} com sucesso. CSV e relatório gravados.`);
   $('go').disabled = false; $('stop').disabled = true;

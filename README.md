@@ -41,7 +41,7 @@ A única permissão fora do normal é `storage`, usada para guardar o manifesto 
 
 ### Uso
 
-**Captura individual** — abre a página, clica na extensão, escreve o ID do registo (ex.: `F1-004`; vazio = `AVULSO`) e **Capturar**. Os ficheiros saem em `Transferências/evidencia_censo/`. Mantém o popup aberto até «concluído».
+**Captura individual** — abre a página, clica na extensão, escreve o ID do registo (ex.: `F1-004`; vazio = `AVULSO`) e **Capturar**. Os ficheiros saem na pasta de destino definida em **Opções** (predefinido: `Transferências/evidencia_censo/`; pode ser a pasta Transferências, uma subpasta, qualquer outra pasta, ou «perguntar sempre»). Mantém o popup aberto até «concluído».
 
 **Modo fila (lote)** — botão «Abrir modo fila», cola uma linha por item no formato `ID | URL`, **Processar fila**. Não mexas no separador de trabalho. No fim sai `FILA_manifesto_….csv` (só essa corrida, com erros) e `FILA_relatorio_….txt`.
 
@@ -117,7 +117,7 @@ The only non-obvious permission is `storage`, used to keep the accumulated manif
 
 ### Use
 
-**Single capture** — open the page, click the extension, type the record ID (e.g. `F1-004`; empty = `AVULSO`), **Capture**. Files land in `Downloads/evidencia_censo/`. Keep the popup open until "concluído".
+**Single capture** — open the page, click the extension, type the record ID (e.g. `F1-004`; empty = `AVULSO`), **Capture**. Files land in the destination set in **Options** (default `Downloads/evidencia_censo/`; can be Downloads itself, a subfolder, any other folder, or "always ask"). Keep the popup open until "concluído".
 
 **Queue mode (batch)** — "Abrir modo fila", paste one line per item as `ID | URL`, **Processar fila**. Leave the working tab alone. At the end you get `FILA_manifesto_….csv` (this run only, including errors) and `FILA_relatorio_….txt`.
 

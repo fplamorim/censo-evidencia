@@ -1,17 +1,19 @@
-EXTENSÃO «Censo · Evidência» v1.5 — instalação (1 minuto)
+EXTENSÃO «Censo · Evidência» v1.6 — instalação (1 minuto)
 
 1. Descompacta esta pasta para um local permanente (ex.: Documentos/extensoes/censo-screenshot).
    Se já tinhas a v1.4 nessa pasta, substitui os ficheiros todos (o jspdf é o mesmo).
 2. No Chrome: chrome://extensions → liga «Modo de programador» (canto superior direito).
 3. «Carregar expandida» → escolhe a pasta censo-screenshot. Se já estava carregada, clica no
-   ícone de «recarregar» da extensão para apanhar a v1.5 (pede a permissão nova «storage»,
+   ícone de «recarregar» da extensão para apanhar a v1.6 (pede a permissão nova «storage»,
    que é só para guardar o manifesto localmente).
 4. Afixa a extensão na barra (ícone de puzzle → pin).
+5. Na instalação abre a página de Opções: escolhe onde guardar (Transferências, subpasta, outra pasta ou perguntar sempre).
+   Podes mudá-la depois no botão «Opções · pasta de destino» do popup.
 
 USO, por item incluído no censo:
 1. Abre a página no separador ativo.
 2. Clica na extensão, escreve o ID do registo (ex.: F1-004) e «Capturar».
-3. Saem dois ficheiros em Transferências/evidencia_censo/:
+3. Saem dois ficheiros na pasta de destino (Opções da extensão; predefinido Transferências/evidencia_censo/):
    - F1-004_AAAA-MM-DD_HHhMM.pdf  — página inteira, rodapé APA (Retrieved ... from URL),
      ID e n.º de página em TODAS as páginas.
    - F1-004_AAAA-MM-DD_HHhMM.txt  — cabeçalho com metadados (título, data de publicação,

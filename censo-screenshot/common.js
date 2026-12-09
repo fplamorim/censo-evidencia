@@ -1,4 +1,4 @@
-// Censo · Evidência v1.5 — código partilhado (popup + fila)
+// Censo · Evidência v1.6 — código partilhado (popup + fila)
 // Tudo corre localmente. Nenhuma função aqui comunica com servidores externos.
 
 const CENSO = (() => {
@@ -33,16 +33,41 @@ const CENSO = (() => {
     viewH: window.innerHeight, viewW: window.innerWidth,
     dpr: window.devicePixelRatio || 1, y0: window.scrollY
   });
-  const fnScroll = (y) => { window.scrollTo(0, y); return window.scrollY; };
-  const fnHideFixed = () => {
+  const fnScroll = (y) => { window.scrollTo({ top: y, left: 0, behavior: 'instant' }); return window.scrollY; };
+  const fnY = () => window.scrollY;
+  // esconde barras de scroll e desliga scroll suave (senão a captura apanha a página a meio da animação)
+  const fnPrep = () => {
+    if (document.getElementById('censo-style')) return;
+    const s = document.createElement('style'); s.id = 'censo-style';
+    s.textContent = '*::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}' +
+                    'html,body,*{scrollbar-width:none!important}html{scroll-behavior:auto!important}';
+    document.documentElement.appendChild(s);
+  };
+  // espera pelas imagens já pedidas (máx. 4 s)
+  const fnImagesReady = () => Promise.race([
+    Promise.all(Array.from(document.images).filter(i => !i.complete).map(i =>
+      new Promise(r => { i.addEventListener('load', r); i.addEventListener('error', r); }))),
+    new Promise(r => setTimeout(r, 4000))
+  ]).then(() => document.images.length);
+  // reavalia a cada fatia: «fixed» some sempre; «sticky» só some quando está colado (senão perdia-se conteúdo)
+  const fnHideOverlays = (first) => {
+    document.querySelectorAll('[data-censo-hidden]').forEach(el => {
+      el.style.visibility = el.getAttribute('data-censo-hidden');
+      el.removeAttribute('data-censo-hidden');
+    });
+    if (first) return 0;
     let n = 0;
     document.querySelectorAll('body *').forEach(el => {
       try {
         const cs = getComputedStyle(el);
-        if ((cs.position === 'fixed' || cs.position === 'sticky') && cs.visibility !== 'hidden') {
-          el.setAttribute('data-censo-hidden', el.style.visibility || '');
-          el.style.visibility = 'hidden'; n++;
+        if (cs.visibility === 'hidden') return;
+        let hide = cs.position === 'fixed';
+        if (!hide && cs.position === 'sticky') {
+          const r = el.getBoundingClientRect(), top = parseFloat(cs.top), bot = parseFloat(cs.bottom);
+          hide = (!isNaN(top) && Math.abs(r.top - top) <= 1.5) ||
+                 (!isNaN(bot) && Math.abs(window.innerHeight - r.bottom - bot) <= 1.5);
         }
+        if (hide) { el.setAttribute('data-censo-hidden', el.style.visibility || ''); el.style.visibility = 'hidden'; n++; }
       } catch (e) {}
     });
     return n;
@@ -52,7 +77,8 @@ const CENSO = (() => {
       el.style.visibility = el.getAttribute('data-censo-hidden');
       el.removeAttribute('data-censo-hidden');
     });
-    window.scrollTo(0, y);
+    const st = document.getElementById('censo-style'); if (st) st.remove();
+    window.scrollTo({ top: y, left: 0, behavior: 'instant' });
   };
 
   // metadados + texto integral + texto principal + ligações
@@ -126,29 +152,72 @@ const CENSO = (() => {
 
   // ---------- captura deslizar-e-coser ----------
   async function captureCanvas(tab, onProgress) {
-    const m = await run(tab.id, fnMetrics);
-    const H = Math.min(m.scrollH, MAX_HEIGHT_PX);
-    const big = document.createElement('canvas');
-    big.width = Math.round(m.viewW * m.dpr);
-    big.height = Math.round(H * m.dpr);
-    const bctx = big.getContext('2d');
-    bctx.fillStyle = '#ffffff'; bctx.fillRect(0, 0, big.width, big.height);
-    const nSlices = Math.max(1, Math.ceil(H / m.viewH));
+    await run(tab.id, fnPrep);
+    let m = await run(tab.id, fnMetrics);
     try {
+      // 1) passagem de aquecimento: força o carregamento de imagens «lazy» e animações de entrada
+      for (let y = 0; y < Math.min(m.scrollH, MAX_HEIGHT_PX); y += Math.floor(m.viewH * 0.8)) {
+        await run(tab.id, fnScroll, [y]);
+        await sleep(250);
+        m = await run(tab.id, fnMetrics);
+      }
+      await run(tab.id, fnScroll, [0]);
+      await run(tab.id, fnImagesReady);
+      await sleep(500);
+      m = await run(tab.id, fnMetrics);              // altura final, já com tudo carregado
+
+      const H = Math.min(m.scrollH, MAX_HEIGHT_PX);
+      const big = document.createElement('canvas');
+      big.width = Math.round(m.viewW * m.dpr);
+      big.height = Math.round(H * m.dpr);
+      const bctx = big.getContext('2d');
+      bctx.fillStyle = '#ffffff'; bctx.fillRect(0, 0, big.width, big.height);
+      const nSlices = Math.max(1, Math.ceil(H / m.viewH));
       for (let i = 0; i < nSlices; i++) {
         const target = Math.max(0, Math.min(i * m.viewH, H - m.viewH));
-        const actualY = await run(tab.id, fnScroll, [target]);
-        if (i === 1) await run(tab.id, fnHideFixed);
+        await run(tab.id, fnScroll, [target]);
+        await run(tab.id, fnHideOverlays, [i === 0]);
         if (onProgress) onProgress(i + 1, nSlices);
         await sleep(650);                               // render + limite de 2 capturas/seg do Chrome
+        const actualY = await run(tab.id, fnY);         // posição real (a página pode não ter chegado ao alvo)
         const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'png' });
         const img = new Image(); img.src = dataUrl; await img.decode();
-        bctx.drawImage(img, 0, Math.round(actualY * m.dpr));
+        const k = big.width / img.width;                // normalmente 1
+        bctx.drawImage(img, 0, Math.round(actualY * m.dpr), big.width, Math.round(img.height * k));
       }
+      return big;
     } finally {
       try { await run(tab.id, fnRestore, [m.y0]); } catch (e) {}
     }
-    return big;
+  }
+
+  // ---------- quebras de página que não cortam linhas ----------
+  // Procura, na zona final da página, a faixa de linhas de píxeis «em branco» (poucas transições de cor)
+  // mais próxima do fundo e corta a meio dela. Se não houver (foto, fundo texturado), corta no limite.
+  function findBreak(big, pos, slicePx) {
+    if (big.height - pos <= slicePx) return big.height;
+    const ideal = pos + slicePx;
+    const win = Math.min(Math.floor(slicePx * 0.22), ideal - pos - 1);
+    const y0 = ideal - win, W = big.width;
+    const d = big.getContext('2d').getImageData(0, y0, W, win).data;
+    const minRun = Math.max(3, Math.round(slicePx / 900));
+    const blank = new Array(win);
+    for (let r = 0; r < win; r++) {
+      let trans = 0, o = r * W * 4;
+      let pr = d[o], pg = d[o + 1], pb = d[o + 2];
+      for (let x = 2; x < W; x += 2) {
+        const i = o + x * 4, cr = d[i], cg = d[i + 1], cb = d[i + 2];
+        if (Math.abs(cr - pr) + Math.abs(cg - pg) + Math.abs(cb - pb) > 40) trans++;
+        pr = cr; pg = cg; pb = cb;
+      }
+      blank[r] = trans <= 4;
+    }
+    let run = 0;
+    for (let r = win - 1; r >= 0; r--) {
+      if (blank[r]) { run++; if (run >= minRun) { let e = r + run - 1; return y0 + Math.floor((r + e) / 2) + 1; } }
+      else run = 0;
+    }
+    return ideal;
   }
 
   // ---------- PDF A4 com rodapé em todas as páginas ----------
@@ -159,22 +228,28 @@ const CENSO = (() => {
     const usableW = pageW - 2 * margin, usableH = pageH - margin - footerH;
     const pxPerMm = big.width / usableW;
     const slicePx = Math.floor(usableH * pxPerMm);
-    const nPages = Math.max(1, Math.ceil(big.height / slicePx));
+    const segs = [];
+    for (let pos = 0; pos < big.height;) {
+      const end = Math.max(pos + 1, findBreak(big, pos, slicePx));
+      segs.push([pos, end]); pos = end;
+    }
+    if (!segs.length) segs.push([0, big.height]);
+    const nPages = segs.length;
     const pc = document.createElement('canvas'); const pctx = pc.getContext('2d');
     const u = url.length > 150 ? url.slice(0, 147) + '…' : url;
-    for (let i = 0; i < nPages; i++) {
-      const sy = i * slicePx, sh = Math.min(slicePx, big.height - sy);
+    segs.forEach(([sy, ey], i) => {
+      const sh = ey - sy;
       pc.width = big.width; pc.height = sh;
       pctx.fillStyle = '#ffffff'; pctx.fillRect(0, 0, pc.width, pc.height);
       pctx.drawImage(big, 0, sy, big.width, sh, 0, 0, big.width, sh);
       if (i > 0) pdf.addPage();
-      pdf.addImage(pc.toDataURL('image/jpeg', 0.9), 'JPEG', margin, margin, usableW, sh / pxPerMm);
+      pdf.addImage(pc.toDataURL('image/jpeg', 0.92), 'JPEG', margin, margin, usableW, sh / pxPerMm);
       pdf.setDrawColor(1, 22, 87); pdf.setLineWidth(0.3);
       pdf.line(margin, pageH - footerH, pageW - margin, pageH - footerH);
       pdf.setFontSize(7.5); pdf.setTextColor(60, 60, 60);
       pdf.text(`Retrieved ${t.human}  ·  Record ${rid}  ·  Page ${i + 1} of ${nPages}`, margin, pageH - footerH + 4);
       pdf.text(`from ${u}`, margin, pageH - footerH + 8, { maxWidth: usableW });
-    }
+    });
     return { pdf, nPages };
   }
 
@@ -198,7 +273,7 @@ const CENSO = (() => {
       `PDF_FILE: ${pdfFile}`,
       `PDF_SHA256: ${pdfSha}`,
       `PDF_PAGES: ${nPages}`,
-      `TOOL: Censo · Evidência v1.5.0 — extensão local, sem comunicação externa`,
+      `TOOL: Censo · Evidência v1.6.0 — extensão local, sem comunicação externa`,
       `AUTHOR_TOOL: Fernando Paulo Lopes Amorim (ORCID 0000-0003-1646-5366), CICANT / MeLCi Lab, Universidade Lusófona — desenvolvido com Claude Cowork (Claude Fable 5.1, Anthropic)`,
       `SOURCE: https://github.com/fplamorim/censo-evidencia`
     ].join('\n');
@@ -206,30 +281,104 @@ const CENSO = (() => {
       dump.links.map(l => `${l.t} | ${l.h}`).join('\n') + '\n';
   }
 
+  // ---------- destino dos ficheiros ----------
+  // modos: 'subfolder' (Downloads/<subpasta>, predefinido), 'downloads' (raiz de Downloads),
+  //        'ask' (diálogo «Guardar como» em cada ficheiro), 'custom' (qualquer pasta escolhida em Opções)
+  const DEFAULT_SETTINGS = { mode: 'subfolder', subfolder: 'evidencia_censo' };
+  async function settingsGet() {
+    const r = await chrome.storage.local.get('settings');
+    return Object.assign({}, DEFAULT_SETTINGS, r.settings || {});
+  }
+  async function settingsSet(v) { await chrome.storage.local.set({ settings: v }); }
+  const cleanSub = s => String(s || '').split(/[\\/]+/).map(x => x.replace(/[^\w.\- ]+/g, '_').trim()).filter(x => x && x !== '..' && x !== '.').join('/');
+
+  const idb = () => new Promise((res, rej) => {
+    const r = indexedDB.open('censo', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('kv');
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+  async function kvGet(k) { const db = await idb(); return new Promise((res, rej) => { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); }); }
+  async function kvSet(k, v) { const db = await idb(); return new Promise((res, rej) => { const tx = db.transaction('kv', 'readwrite'); tx.objectStore('kv').put(v, k); tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); }); }
+  const dirHandleGet = () => kvGet('dir');
+  const dirHandleSet = h => kvSet('dir', h);
+
+  // Chamar logo no início do clique (precisa de gesto do utilizador para pedir permissão à pasta).
+  // Devolve {ok, warn}: se a pasta personalizada não estiver acessível, a gravação cai para Downloads/evidencia_censo.
+  async function prepareStorage() {
+    const s = await settingsGet();
+    if (s.mode !== 'custom') return { ok: true, warn: '' };
+    try {
+      const h = await dirHandleGet();
+      if (!h) return { ok: false, warn: 'Nenhuma pasta escolhida (Opções). A gravar em Transferências/evidencia_censo.' };
+      let perm = await h.queryPermission({ mode: 'readwrite' });
+      if (perm !== 'granted') perm = await h.requestPermission({ mode: 'readwrite' });
+      if (perm === 'granted') return { ok: true, warn: '' };
+    } catch (e) {}
+    return { ok: false, warn: 'Sem permissão para a pasta escolhida. A gravar em Transferências/evidencia_censo.' };
+  }
+
+  async function customDir() {
+    const s = await settingsGet();
+    if (s.mode !== 'custom') return null;
+    try {
+      const h = await dirHandleGet();
+      if (h && (await h.queryPermission({ mode: 'readwrite' })) === 'granted') return h;
+    } catch (e) {}
+    return null;
+  }
+  async function destLabel() {
+    const s = await settingsGet();
+    if (s.mode === 'custom') { const h = await dirHandleGet().catch(() => null); return h ? `pasta «${h.name}»` : 'pasta escolhida'; }
+    if (s.mode === 'ask') return 'o local que escolheres (diálogo «Guardar como»)';
+    if (s.mode === 'downloads') return 'Transferências';
+    return `Transferências/${cleanSub(s.subfolder) || 'evidencia_censo'}`;
+  }
+
+  // nome de ficheiro livre (na pasta personalizada nunca se sobrescreve evidência; o Chrome já numera sozinho)
+  async function freeBase(base) {
+    const dir = await customDir();
+    if (!dir) return base;
+    const exists = async n => { try { await dir.getFileHandle(n); return true; } catch (e) { return false; } };
+    let b = base, k = 2;
+    while (await exists(`${b}.pdf`) || await exists(`${b}.txt`)) b = `${base}_${k++}`;
+    return b;
+  }
+
+  async function saveFile(name, blob) {
+    const s = await settingsGet();
+    const dir = await customDir();
+    if (dir) {
+      const fh = await dir.getFileHandle(name, { create: true });
+      const w = await fh.createWritable(); await w.write(blob); await w.close();
+      return;
+    }
+    const sub = s.mode === 'downloads' ? '' : (cleanSub(s.subfolder) || 'evidencia_censo');
+    await chrome.downloads.download({
+      url: URL.createObjectURL(blob),
+      filename: sub ? `${sub}/${name}` : name,
+      saveAs: s.mode === 'ask'
+    });
+  }
+
   // ---------- captura completa de um item (usado pelo popup e pela fila) ----------
   // devolve a linha de manifesto
   async function captureItem(tab, rid, url, onProgress) {
     const t = tsLocal();
+    const base = await freeBase(`${rid}_${t.file}`);
     const big = await captureCanvas(tab, onProgress);
     const { pdf, nPages } = buildPdf(big, rid, url, t);
     const pdfBytes = pdf.output('arraybuffer');
     const pdfSha = await sha256(pdfBytes);
-    const pdfFile = `${rid}_${t.file}.pdf`;
-    const txtFile = `${rid}_${t.file}.txt`;
+    const pdfFile = `${base}.pdf`;
+    const txtFile = `${base}.txt`;
 
     const dump = await run(tab.id, fnDump);
     const sidecar = buildSidecar(rid, url, t, dump, pdfFile, pdfSha, nPages);
     const txtBytes = new TextEncoder().encode(sidecar);
     const txtSha = await sha256(txtBytes);
 
-    await chrome.downloads.download({
-      url: URL.createObjectURL(new Blob([txtBytes], { type: 'text/plain;charset=utf-8' })),
-      filename: `evidencia_censo/${txtFile}`, saveAs: false
-    });
-    await chrome.downloads.download({
-      url: URL.createObjectURL(new Blob([pdfBytes], { type: 'application/pdf' })),
-      filename: `evidencia_censo/${pdfFile}`, saveAs: false
-    });
+    await saveFile(txtFile, new Blob([txtBytes], { type: 'text/plain;charset=utf-8' }));
+    await saveFile(pdfFile, new Blob([pdfBytes], { type: 'application/pdf' }));
 
     const mt = dump.meta || {};
     return {
@@ -249,10 +398,7 @@ const CENSO = (() => {
     return '\ufeff' + COLS.join(',') + '\r\n' + rows.map(r => COLS.map(c => csvEsc(r[c])).join(',')).join('\r\n') + '\r\n';
   }
   async function downloadCsv(rows, filename) {
-    await chrome.downloads.download({
-      url: URL.createObjectURL(new Blob([rowsToCsv(rows)], { type: 'text/csv;charset=utf-8' })),
-      filename, saveAs: false
-    });
+    await saveFile(filename, new Blob([rowsToCsv(rows)], { type: 'text/csv;charset=utf-8' }));
   }
   // manifesto acumulado (todas as capturas, popup + fila) em chrome.storage.local
   async function manifestGet() { const r = await chrome.storage.local.get('manifest'); return Array.isArray(r.manifest) ? r.manifest : []; }
@@ -260,12 +406,13 @@ const CENSO = (() => {
   async function manifestClear() { await chrome.storage.local.set({ manifest: [] }); }
   async function manifestExport() {
     const rows = await manifestGet();
-    await downloadCsv(rows, `evidencia_censo/MANIFESTO_censo_${tsLocal().file}.csv`);
+    await downloadCsv(rows, `MANIFESTO_censo_${tsLocal().file}.csv`);
     return rows.length;
   }
 
   const safeRid = s => (String(s || '').trim() || 'AVULSO').replace(/[^\w.-]+/g, '_');
 
-  return { sleep, tsLocal, sha256, run, fnRestore, captureItem, rowsToCsv, downloadCsv,
+  return { sleep, tsLocal, sha256, run, fnRestore, captureItem, findBreak, buildPdf, saveFile, prepareStorage, destLabel,
+           settingsGet, settingsSet, dirHandleGet, dirHandleSet, cleanSub, DEFAULT_SETTINGS, rowsToCsv, downloadCsv,
            manifestGet, manifestAppend, manifestClear, manifestExport, safeRid, COLS };
 })();

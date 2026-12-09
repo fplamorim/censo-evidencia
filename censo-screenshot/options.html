@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+<meta charset="utf-8">
+<title>Censo · Evidência — Opções</title>
+<style>
+  body { font-family: Garamond, Georgia, serif; max-width: 680px; margin: 28px auto; padding: 0 16px; background: #f7f9fc; color: #222; }
+  h1 { font-size: 20px; color: #011657; }
+  fieldset { border: 1px solid #b8c4d8; border-radius: 6px; padding: 14px 16px; background: #fff; }
+  label.o { display: block; margin: 10px 0 2px; font-weight: bold; font-size: 14px; }
+  .d { font-size: 12px; color: #555; margin: 0 0 4px 22px; }
+  input[type=text] { padding: 6px; font-size: 14px; border: 1px solid #b8c4d8; border-radius: 4px; width: 260px; }
+  button { padding: 8px 14px; font-size: 13px; font-weight: bold; color: #fff; background: #011657; border: 0; border-radius: 5px; cursor: pointer; }
+  #st { margin-top: 12px; font-size: 13px; min-height: 20px; color: #1a7a2e; } .err { color: #8B0000 !important; }
+  small { color: #666; display: block; margin-top: 14px; font-size: 11.5px; line-height: 1.5; }
+</style>
+</head>
+<body>
+  <h1>Onde guardar os ficheiros (PDF, TXT, manifestos)</h1>
+  <fieldset>
+    <label class="o"><input type="radio" name="mode" value="subfolder"> Subpasta dentro de Transferências</label>
+    <div class="d">Predefinido. Pasta: <input type="text" id="sub" value="evidencia_censo"></div>
+    <label class="o"><input type="radio" name="mode" value="downloads"> Diretamente em Transferências (pasta predefinida do Chrome)</label>
+    <div class="d">Sem subpasta.</div>
+    <label class="o"><input type="radio" name="mode" value="custom"> Outra pasta à minha escolha</label>
+    <div class="d"><button id="pick" type="button">Escolher pasta…</button> <span id="picked">nenhuma escolhida</span></div>
+    <label class="o"><input type="radio" name="mode" value="ask"> Perguntar sempre (diálogo «Guardar como»)</label>
+    <div class="d">Abre uma janela por cada ficheiro (PDF e TXT).</div>
+  </fieldset>
+  <div style="margin-top:14px"><button id="save">Guardar opções</button></div>
+  <div id="st"></div>
+  <small>«Outra pasta» pode estar em qualquer disco (ex.: a pasta do corpus). O Chrome não deixa escolher diretamente as pastas Transferências, Documentos ou Secretária — escolhe uma subpasta delas. Depois de reiniciares o Chrome, ele pede de novo permissão para escrever nessa pasta na primeira captura; se recusares, grava em Transferências/evidencia_censo. Numa pasta própria nunca se sobrescreve um ficheiro existente (acrescenta _2, _3…).</small>
+  <script src="common.js"></script>
+  <script src="options.js"></script>
+</body>
+</html>
